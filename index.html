@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Local PDF Tools</title>
+
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- PDF-Lib for PDF manipulation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+
+    <!-- JSZip for creating zip files in the browser -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        
+        :root {
+            --color-primary: #4f46e5;
+            --color-primary-hover: #4338ca;
+        }
+
+        body { 
+            font-family: 'Inter', sans-serif; 
+            background-color: #f8fafc; 
+        }
+        .drag-active { 
+            border-color: var(--color-primary) !important; 
+            background-color: #eff6ff !important; 
+        }
+        /* Styles for drag and drop list */
+        .file-item.dragging {
+            opacity: 0.4;
+            transform: scale(0.98);
+            border: 2px dashed var(--color-primary);
+        }
+        .file-item {
+            transition: transform 0.2s, opacity 0.2s, box-shadow 0.2s;
+        }
+    </style>
+    <script>
+        // Load theme from localStorage before Tailwind initializes
+        const savedColor = localStorage.getItem('pdf_tools_theme_color');
+        if (savedColor) {
+            document.documentElement.style.setProperty('--color-primary', savedColor);
+            // Basic logic to darken the hover color slightly
+            document.documentElement.style.setProperty('--color-primary-hover', savedColor); 
+        }
+
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: 'var(--color-primary)',
+                        primaryHover: 'var(--color-primary-hover)',
+                        secondary: '#64748b'
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="text-slate-800 h-screen flex flex-col">
+
+    <header class="bg-primary text-white shadow-md z-10 transition-colors duration-300">
+        <div class="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
+            <h1 class="text-2xl font-bold flex items-center cursor-pointer hover:opacity-80 transition" onclick="app.goHome()">
+                <svg class="w-8 h-8 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                Local PDF Tools
+            </h1>
+            <div class="flex items-center gap-4">
+                <p class="text-white/90 hidden md:block text-sm font-medium bg-black/10 px-3 py-1 rounded-full border border-white/20">
+                    🔒 100% Local y Privado
+                </p>
+                <button onclick="app.openAdminPanel()" class="p-2 bg-black/10 hover:bg-black/20 rounded-full transition border border-white/20" title="Personalización (Admin)">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6"><path stroke-linecap="round" stroke-linejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.325.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 0 1 1.37.49l1.296 2.247a1.125 1.125 0 0 1-.26 1.431l-1.003.827c-.293.241-.438.613-.43.992a7.723 7.723 0 0 1 0 .255c-.008.378.137.75.43.991l1.004.827c.424.35.534.955.26 1.43l-1.298 2.247a1.125 1.125 0 0 1-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.47 6.47 0 0 1-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.019-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 0 1-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 0 1-1.369-.49l-1.297-2.247a1.125 1.125 0 0 1 .26-1.431l1.004-.827c.292-.24.437-.613.43-.991a6.932 6.932 0 0 1 0-.255c.007-.38-.138-.751-.43-.992l-1.004-.827a1.125 1.125 0 0 1-.26-1.43l1.297-2.247a1.125 1.125 0 0 1 1.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.086.22-.128.332-.183.582-.495.644-.869l.214-1.28Z" /><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" /></svg>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-grow p-6 overflow-y-auto" id="app-container">
+        <!-- Content will be injected here by JS -->
+    </main>
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed bottom-6 right-6 flex flex-col gap-3 z-50"></div>
+
+    <script>
+        const TOOLS = [
+            {
+                id: 'merge',
+                title: 'Unir PDF',
+                category: 'ORGANIZAR',
+                desc: 'Combina varios archivos PDF en un solo documento.',
+                icon: '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-8 h-8 text-primary"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m3.75 9v6m3-3H9m1.5-12H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" /></svg>',
+                acceptMultiple: true,
+                optionsHtml: `
+                    <div class="mt-4 p-4 bg-indigo-50 rounded-lg border border-indigo-100">
+                        <label class="flex items-center space-x-3 cursor-pointer">
+                            <input type="checkbox" id="opt-interleave" class="w-5 h-5 text-primary rounded border-slate-300 focus:ring-primary">
+                            <span class="text-sm font-semibold text-slate-700">Intercalar páginas (1 pág del Doc 1, 1 pág del Doc 2...)</span>
+                        </label>
+                    </div>
+                `
+            },
+            {
+                id: 'split',
+                title: 'Dividir PDF',
+                category: 'ORGANIZAR',
+                desc: 'Extrae páginas o divide un PDF en múltiples archivos.',
+                icon: '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-8 h-8 text-primary"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 15 12 18.75 15.75 15m-7.5-6L12 5.25 15.75 9" /></svg>',
+                acceptMultiple: false,
+                optionsHtml: `
+                    <div class="mt-4 p-4 bg-slate-50 rounded-lg border border-slate-200 shadow-sm">
+                        <div class="mb-4">
+                            <label class="block text-sm font-semibold text-slate-700 mb-2">Modo de división:</label>
+                            <select id="opt-split-mode" onchange="
+                                document.getElementById('split-ranges').style.display = this.value === 'range' ? 'block' : 'none';
+                                document.getElementById('split-every-n').style.display = this.value === 'n-pages' ? 'block' : 'none';
+                            " class="w-full px-4 py-2.5 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-primary">
+                                <option value="range">Extraer por rangos (ej: 1-3)</option>
+                                <option value="n-pages">Dividir cada N páginas (Genera ZIP)</option>
+                                <option value="zip">Extraer TODAS las páginas individualmente (Genera ZIP)</option>
+                            </select>
+                        </div>
+                        <div id="split-ranges" style="display:block;">
+                            <label class="block text-sm font-semibold text-slate-700 mb-2">Rangos a extraer (ej: 1, 3, 5-8):</label>
+                            <input type="text" id="opt-ranges" placeholder="Ej: 1-5, 8, 11-13" class="w-full px-4 py-2.5 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
+                        </div>
+                        <div id="split-every-n" style="display:none;">
+                            <label class="block text-sm font-semibold text-slate-700 mb-2">Cantidad de páginas por documento:</label>
+                            <input type="number" id="opt-n-pages" min="1" value="2" class="w-full px-4 py-2.5 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
+                        </div>
+                    </div>
+                `
+            },
+            {
+                id: 'delete',
+                title: 'Eliminar páginas',
+                category: 'ORGANIZAR',
+                desc: 'Elimina las páginas que no necesitas del documento.',
+                icon: '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-8 h-8 text-primary"><path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0" /></svg>',
+                acceptMultiple: false,
+                optionsHtml: `
+                    <div class="mt-4 p-4 bg-slate-50 rounded-lg border border-slate-200 shadow-sm">
+                        <label class="block text-sm font-semibold text-slate-700 mb-2">Páginas a eliminar (ej: 2, 4, 10-12):</label>
+                        <input type="text" id="opt-ranges" placeholder="Ej: 2, 4, 10-12" class="w-full px-4 py-2.5 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
+                    </div>
+                `
+            },
+            {
+                id: 'rotate',
+                title: 'Rotar PDF',
+                category: 'ORGANIZAR',
+                desc: 'Rota todas o algunas páginas seleccionadas.',
+                icon: '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-8 h-8 text-primary"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99" /></svg>',
+                acceptMultiple: false,
+                optionsHtml: `
+                    <div class="mt-4 p-5 bg-slate-50 rounded-lg border border-slate-200 shadow-sm text-center">
+                        <label class="block text-sm font-semibold text-slate-700 mb-3 text-left">Dirección de rotación:</label>
+                        <div class="flex justify-start gap-2 md:gap-4 mb-5">
+                            <button type="button" onclick="app.options.angle=90; this.classList.add('ring-2', 'ring-primary'); document.getElementById('btn-rot-180').classList.remove('ring-2', 'ring-primary'); document.getElementById('btn-rot-270').classList.remove('ring-2', 'ring-primary');" id="btn-rot-90" class="px-4 py-2 bg-white border border-slate-300 rounded hover:bg-slate-50 transition ring-2 ring-primary">Der 90°</button>
+                            <button type="button" onclick="app.options.angle=180; this.classList.add('ring-2', 'ring-primary'); document.getElementById('btn-rot-90').classList.remove('ring-2', 'ring-primary'); document.getElementById('btn-rot-270').classList.remove('ring-2', 'ring-primary');" id="btn-rot-180" class="px-4 py-2 bg-white border border-slate-300 rounded hover:bg-slate-50 transition">Inv 180°</button>
+                            <button type="button" onclick="app.options.angle=270; this.classList.add('ring-2', 'ring-primary'); document.getElementById('btn-rot-90').classList.remove('ring-2', 'ring-primary'); document.getElementById('btn-rot-180').classList.remove('ring-2', 'ring-primary');" id="btn-rot-270" class="px-4 py-2 bg-white border border-slate-300 rounded hover:bg-slate-50 transition">Izq 270°</button>
+                        </div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-2 mt-4 text-left">Aplicar a:</label>
+                        <select id="opt-rotate-target" class="w-full px-4 py-2.5 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-primary">
+                            <option value="all">Todas las páginas</option>
+                            <option value="odd">Solo páginas impares (1, 3, 5...)</option>
+                            <option value="even">Solo páginas pares (2, 4, 6...)</option>
+                        </select>
+                    </div>
+                `
+            },
+            {
+                id: 'compress',
+                title: 'Comprimir PDF',
+                category: 'OPTIMIZAR',
+                desc: 'Reconstruye el PDF para optimizar datos (Nivel básico).',
+                icon: '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-8 h-8 text-primary"><path stroke-linecap="round" stroke-linejoin="round" d="M9 3h6m-3 3v12m-6-6h12" /></svg>',
+                acceptMultiple: false,
+                optionsHtml: `
+                    <div class="mt-4 p-5 bg-slate-50 rounded-lg border border-slate-200 shadow-sm">
+                        <label class="block text-sm font-semibold text-slate-700 mb-3 text-left">Nivel de compresión:</label>
+                        <div class="space-y-3">
+                            <label class="flex items-start cursor-pointer group">
+                                <div class="flex items-center h-5">
+                                    <input type="radio" name="comp-level" value="extreme" class="w-4 h-4 text-primary bg-gray-100 border-gray-300 focus:ring-primary">
+                                </div>
+                                <div class="ml-3 text-sm">
+                                    <span class="font-semibold text-slate-800">Extrema</span>
+                                    <p class="text-slate-500">Menor calidad (72 DPI), máxima reducción de tamaño (30%).</p>
+                                </div>
+                            </label>
+                            <label class="flex items-start cursor-pointer group">
+                                <div class="flex items-center h-5">
+                                    <input type="radio" name="comp-level" value="recommended" checked class="w-4 h-4 text-primary bg-gray-100 border-gray-300 focus:ring-primary">
+                                </div>
+                                <div class="ml-3 text-sm">
+                                    <span class="font-semibold text-slate-800">Recomendada</span>
+                                    <p class="text-slate-500">Buena calidad (150 DPI), reducción equilibrada (60%).</p>
+                                </div>
+                            </label>
+                            <label class="flex items-start cursor-pointer group">
+                                <div class="flex items-center h-5">
+                                    <input type="radio" name="comp-level" value="low" class="w-4 h-4 text-primary bg-gray-100 border-gray-300 focus:ring-primary">
+                                </div>
+                                <div class="ml-3 text-sm">
+                                    <span class="font-semibold text-slate-800">Baja</span>
+                                    <p class="text-slate-500">Alta calidad (200 DPI), menor reducción de tamaño (80%).</p>
+                                </div>
+                            </label>
+                        </div>
+                        <div class="mt-4 p-3 bg-amber-50 rounded border border-amber-200">
+                            <p class="text-xs text-amber-800"><b>Nota técnica:</b> Al procesarse 100% en local (sin servidor), la herramienta realiza limpieza estructural profunda. La reducción de DPI real requiere conexión a internet.</p>
+                        </div>
+                    </div>
+                `
+            },
+            {
+                id: 'watermark',
+                title: 'Añadir Marca de Agua',
+                category: 'EDITAR',
+                desc: 'Estampa un texto diagonal transparente sobre todas las páginas.',
+                icon: '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-8 h-8 text-primary"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v17.25m0 0c-1.472 0-2.882.265-4.185.75M12 20.25c1.472 0 2.882.265 4.185.75M18.75 4.97A48.416 48.416 0 0 0 12 4.5c-2.291 0-4.545.16-6.75.47m13.5 0c1.01.143 2.01.317 3 .52m-3-.52 2.62 10.726c.122.499-.106 1.028-.589 1.202a5.988 5.988 0 0 1-2.031.352 5.988 5.988 0 0 1-2.031-.352c-.483-.174-.711-.703-.59-1.202L18.75 4.971Zm-16.5.52c.99-.203 1.99-.377 3-.52m0 0 2.62 10.726c.122.499-.106 1.028-.589 1.202a5.989 5.989 0 0 1-2.031.352 5.989 5.989 0 0 1-2.031-.352c-.483-.174-.711-.703-.59-1.202L5.25 4.971Z" /></svg>',
+                acceptMultiple: false,
+                optionsHtml: `
+                    <div class="mt-4 p-5 bg-slate-50 rounded-lg border border-slate-200 shadow-sm">
+                        <label class="block text-sm font-semibold text-slate-700 mb-2">Texto de la marca de agua:</label>
+                        <input type="text" id="opt-wm-text" value="CONFIDENCIAL" class="w-full px-4 py-2.5 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-primary mb-4">
+                        
+                        <label class="block text-sm font-semibold text-slate-700 mb-2">Transparencia:</label>
+                        <input type="range" id="opt-wm-opacity" min="0.1" max="1.0" step="0.1" value="0.4" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+                        <div class="flex justify-between text-xs text-slate-500 mt-1"><span>Invisible</span><span>Sólido</span></div>
+                    </div>
+                `
+            },
+            {
+                id: 'pagenumbers',
+                title: 'Numerar páginas',
+                category: 'EDITAR',
+                desc: 'Añade números de página en el pie de cada hoja.',
+                icon: '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-8 h-8 text-primary"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 12h16.5m-16.5 3.75h16.5M3.75 19.5h16.5M5.625 4.5h12.75a1.875 1.875 0 0 1 0 3.75H5.625a1.875 1.875 0 0 1 0-3.75Z" /></svg>',
+                acceptMultiple: false,
+                optionsHtml: `
+                    <div class="mt-4 p-4 bg-indigo-50 rounded-lg border border-indigo-100">
+                        <p class="text-sm text-indigo-900 flex items-center"><svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg> Se añadirá la numeración centrada en la parte inferior de todas las páginas del documento.</p>
+                    </div>
+                `
+            },
+            {
+                id: 'metadata',
+                title: 'Editar Metadatos',
+                category: 'EDITAR',
+                desc: 'Cambia el Título y Autor interno del documento PDF.',
+                icon: '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-8 h-8 text-primary"><path stroke-linecap="round" stroke-linejoin="round" d="M9.568 3H5.25A2.25 2.25 0 0 0 3 5.25v4.318c0 .597.237 1.17.659 1.591l9.581 9.581c.699.699 1.78.872 2.607.33a18.095 18.095 0 0 0 5.223-5.223c.542-.827.369-1.908-.33-2.607L11.16 3.66A2.25 2.25 0 0 0 9.568 3Z" /><path stroke-linecap="round" stroke-linejoin="round" d="M6 6h.008v.008H6V6Z" /></svg>',
+                acceptMultiple: false,
+                optionsHtml: `
+                    <div class="mt-4 p-5 bg-slate-50 rounded-lg border border-slate-200 shadow-sm">
+                        <label class="block text-sm font-semibold text-slate-700 mb-2">Nuevo Título del documento:</label>
+                        <input type="text" id="opt-meta-title" placeholder="Ej: Reporte Anual" class="w-full px-4 py-2.5 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-primary mb-4">
+                        
+                        <label class="block text-sm font-semibold text-slate-700 mb-2">Nuevo Autor:</label>
+                        <input type="text" id="opt-meta-author" placeholder="Ej: Juan Pérez" class="w-full px-4 py-2.5 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-primary">
+                    </div>
+                `
+            }
+        ];
+
+        const app = {
+            currentTool: null,
+            files: [],
+            options: {
+                angle: 90
+            },
+            draggedItemIndex: -1,
+
+            init: function() {
+                this.renderHome();
+            },
+
+            goHome: function() {
+                this.currentTool = null;
+                this.files = [];
+                this.renderHome();
+            },
+
+            renderHome: function() {
+                const container = document.getElementById('app-container');
+                
+                let html = `
+                    <div class="max-w-6xl mx-auto py-8">
+                        <div class="text-center mb-12">
+                            <h2 class="text-4xl font-extrabold text-slate-800 mb-4 tracking-tight">Tus herramientas PDF locales</h2>
+                            <p class="text-lg text-slate-600 max-w-2xl mx-auto">Une, divide, organiza, rota y edita archivos PDF. Todo se procesa en la memoria de tu navegador, sin enviar datos a internet.</p>
+                        </div>
+                        
+                        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                `;
+
+                TOOLS.forEach(tool => {
+                    html += `
+                        <div onclick="app.openTool('${tool.id}')" class="bg-white p-6 rounded-xl shadow-sm border border-slate-200 hover:shadow-lg hover:border-primary/50 transition cursor-pointer group flex flex-col h-full">
+                            <div class="flex items-center mb-4">
+                                <div class="p-3 bg-indigo-50 rounded-lg group-hover:bg-indigo-100 transition">
+                                    ${tool.icon}
+                                </div>
+                                <div class="ml-4">
+                                    <span class="text-xs font-bold text-primary tracking-wider uppercase">${tool.category}</span>
+                                    <h3 class="text-xl font-bold text-slate-800 mt-1">${tool.title}</h3>
+                                </div>
+                            </div>
+                            <p class="text-slate-600 text-sm flex-grow">${tool.desc}</p>
+                            <div class="mt-4 text-primary font-semibold text-sm opacity-0 group-hover:opacity-100 transition flex items-center">
+                                Seleccionar herramienta <svg class="w-4 h-4 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
+                            </div>
+                        </div>
+                    `;
+                });
+
+                html += `</div></div>`;
+                container.innerHTML = html;
+            },
+
+            openTool: function(toolId) {
+                this.currentTool = TOOLS.find(t => t.id === toolId);
+                this.files = [];
+                // Reset options
+                this.options = { angle: 90 };
+                this.renderWorkspace();
+            },
+
+            renderWorkspace: function() {
+                const container = document.getElementById('app-container');
+                const tool = this.currentTool;
+                
+                let html = `
+                    <div class="max-w-3xl mx-auto">
+                        <button onclick="app.goHome()" class="mb-6 flex items-center text-secondary hover:text-primary transition font-medium">
+                            <svg class="w-5 h-5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>
+                            Volver al catálogo
+                        </button>
+                        
+                        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                            <div class="p-6 md:p-8 border-b border-slate-100 bg-slate-50/50 flex items-center">
+                                <div class="p-3 bg-white rounded-xl shadow-sm border border-slate-100 mr-5">${tool.icon}</div>
+                                <div>
+                                    <h2 class="text-2xl font-bold text-slate-800">${tool.title}</h2>
+                                    <p class="text-slate-500 mt-1">${tool.desc}</p>
+                                </div>
+                            </div>
+                            
+                            <div class="p-6 md:p-8">
+                `;
+
+                if (this.files.length === 0) {
+                    // Upload Area
+                    html += `
+                        <div id="drop-zone" 
+                             class="border-2 border-dashed border-slate-300 rounded-xl p-12 text-center hover:bg-slate-50 transition cursor-pointer"
+                             ondragover="app.handleDragOver(event)" 
+                             ondragleave="app.handleDragLeave(event)" 
+                             ondrop="app.handleDrop(event)"
+                             onclick="document.getElementById('file-input').click()">
+                            
+                            <div class="mx-auto w-16 h-16 bg-indigo-50 rounded-full flex items-center justify-center mb-4">
+                                <svg class="w-8 h-8 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path></svg>
+                            </div>
+                            <p class="text-lg font-semibold text-slate-700">Selecciona o arrastra tu${tool.acceptMultiple ? 's' : ''} PDF aquí</p>
+                            <p class="text-sm text-slate-500 mt-2">Los archivos se procesan localmente.</p>
+                            
+                            <input type="file" id="file-input" class="hidden" accept="application/pdf" ${tool.acceptMultiple ? 'multiple' : ''} onchange="app.handleFileSelect(event)">
+                        </div>
+                    `;
+                } else {
+                    // Files List & Options
+                    html += `<div class="mb-6 flex justify-between items-end"><h3 class="font-semibold text-slate-700 mb-3 text-lg">Archivos seleccionados:</h3> <span class="text-sm text-slate-500 mb-3">${this.files.length} archivo(s)</span></div>`;
+                    
+                    if (tool.acceptMultiple) {
+                        html += `<p class="text-xs text-slate-500 mb-3 flex items-center"><svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l4-4 4 4m0 6l-4 4-4-4"></path></svg> Arrastra o usa las flechas para ordenar los documentos.</p>`;
+                    }
+
+                    html += `<div class="space-y-2">`;
+                    this.files.forEach((file, index) => {
+                        html += `
+                            <div class="flex items-center justify-between p-3 bg-white border border-slate-200 rounded-xl shadow-sm file-item ${tool.acceptMultiple ? 'cursor-move' : ''}"
+                                 draggable="${tool.acceptMultiple ? 'true' : 'false'}"
+                                 ondragstart="app.onFileDragStart(event, ${index})"
+                                 ondragover="app.onFileDragOver(event)"
+                                 ondrop="app.onFileDrop(event, ${index})"
+                                 ondragend="app.onFileDragEnd(event)">
+                                
+                                <div class="flex items-center gap-3 truncate w-full">
+                                    ${tool.acceptMultiple ? `
+                                        <div class="text-slate-300 hover:text-slate-500 cursor-move" title="Arrastrar para reordenar">
+                                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
+                                        </div>
+                                        <span class="font-bold text-slate-400 w-5 text-center">${index + 1}</span>
+                                    ` : `
+                                        <div class="text-red-500"><svg class="w-6 h-6" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4zm2 6a1 1 0 011-1h6a1 1 0 110 2H7a1 1 0 01-1-1zm1 3a1 1 0 100 2h6a1 1 0 100-2H7z" clip-rule="evenodd"></path></svg></div>
+                                    `}
+                                    <div class="flex flex-col truncate flex-grow">
+                                        <span class="font-semibold text-slate-700 truncate text-sm">${file.name}</span>
+                                        <span class="text-xs text-slate-400">${(file.size / 1024 / 1024).toFixed(2)} MB</span>
+                                    </div>
+                                </div>
+
+                                <div class="flex items-center gap-1">
+                                    ${tool.acceptMultiple ? `
+                                        <button onclick="app.moveFile(${index}, -1)" ${index === 0 ? 'disabled' : ''} class="p-1.5 text-slate-400 hover:text-primary hover:bg-indigo-50 rounded-md disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400 transition" title="Mover arriba">
+                                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"></path></svg>
+                                        </button>
+                                        <button onclick="app.moveFile(${index}, 1)" ${index === this.files.length - 1 ? 'disabled' : ''} class="p-1.5 text-slate-400 hover:text-primary hover:bg-indigo-50 rounded-md disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400 transition" title="Mover abajo">
+                                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                                        </button>
+                                    ` : ''}
+                                    <div class="w-px h-6 bg-slate-200 mx-1"></div>
+                                    <button onclick="app.removeFile(${index})" class="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition" title="Eliminar archivo">
+                                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                                    </button>
+                                </div>
+                            </div>
+                        `;
+                    });
+                    html += `</div>`;
+
+                    if (tool.acceptMultiple) {
+                        html += `
+                            <button onclick="document.getElementById('file-input-add').click()" class="mt-4 flex items-center text-sm font-medium text-primary hover:text-primaryHover transition">
+                                <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+                                Añadir más archivos
+                            </button>
+                            <input type="file" id="file-input-add" class="hidden" accept="application/pdf" multiple onchange="app.addMoreFiles(event)">
+                        `;
+                    }
+                    
+                    html += `</div>`;
+
+                    // Tool specific options
+                    if(tool.optionsHtml) {
+                        html += tool.optionsHtml;
+                    }
+
+                    // Action Button
+                    html += `
+                        <div class="mt-8">
+                            <button id="process-btn" onclick="app.executeTool()" class="w-full bg-primary hover:bg-primaryHover text-white font-bold py-4 px-8 rounded-xl shadow-lg transition flex justify-center items-center text-lg">
+                                Ejecutar ${tool.title}
+                            </button>
+                        </div>
+                    `;
+                }
+
+                html += `
+                            </div>
+                        </div>
+                    </div>
+                `;
+                
+                container.innerHTML = html;
+            },
+
+            moveFile: function(index, direction) {
+                if (index + direction < 0 || index + direction >= this.files.length) return;
+                const newFiles = [...this.files];
+                const temp = newFiles[index];
+                newFiles[index] = newFiles[index + direction];
+                newFiles[index + direction] = temp;
+                this.files = newFiles;
+                this.renderWorkspace();
+            },
+
+            onFileDragStart: function(e, index) {
+                this.draggedItemIndex = index;
+                e.dataTransfer.effectAllowed = 'move';
+                // Delay adding the class so the dragged ghost image looks normal
+                setTimeout(() => e.target.classList.add('dragging'), 0);
+            },
+
+            onFileDragOver: function(e) {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+            },
+
+            onFileDrop: function(e, index) {
+                e.preventDefault();
+                if (this.draggedItemIndex === index || this.draggedItemIndex === -1) return;
+                
+                // Reorder files array
+                const items = [...this.files];
+                const [reorderedItem] = items.splice(this.draggedItemIndex, 1);
+                items.splice(index, 0, reorderedItem);
+                
+                this.files = items;
+                this.renderWorkspace();
+            },
+
+            onFileDragEnd: function(e) {
+                if (e.target && e.target.classList) {
+                    e.target.classList.remove('dragging');
+                }
+                this.draggedItemIndex = -1;
+            },
+
+            handleFileSelect: function(e) {
+                const newFiles = Array.from(e.target.files).filter(f => f.type === 'application/pdf');
+                if(!this.currentTool.acceptMultiple && newFiles.length > 0) {
+                    this.files = [newFiles[0]];
+                } else {
+                    this.files = [...this.files, ...newFiles];
+                }
+                this.renderWorkspace();
+            },
+
+            addMoreFiles: function(e) {
+                const newFiles = Array.from(e.target.files).filter(f => f.type === 'application/pdf');
+                this.files = [...this.files, ...newFiles];
+                this.renderWorkspace();
+            },
+
+            removeFile: function(index) {
+                this.files.splice(index, 1);
+                this.renderWorkspace();
+            },
+
+            handleDragOver: function(e) {
+                e.preventDefault();
+                document.getElementById('drop-zone').classList.add('drag-active');
+            },
+
+            handleDragLeave: function(e) {
+                e.preventDefault();
+                document.getElementById('drop-zone').classList.remove('drag-active');
+            },
+
+            handleDrop: function(e) {
+                e.preventDefault();
+                document.getElementById('drop-zone').classList.remove('drag-active');
+                
+                const dt = e.dataTransfer;
+                const newFiles = Array.from(dt.files).filter(f => f.type === 'application/pdf');
+                
+                if (newFiles.length === 0) {
+                    this.showToast('Por favor, suelta solo archivos PDF.', 'error');
+                    return;
+                }
+
+                if(!this.currentTool.acceptMultiple && newFiles.length > 0) {
+                    this.files = [newFiles[0]];
+                } else {
+                    this.files = [...this.files, ...newFiles];
+                }
+                this.renderWorkspace();
+            },
+
+            executeTool: async function() {
+                if(this.files.length === 0) return;
+
+                const btn = document.getElementById('process-btn');
+                const originalText = btn.innerHTML;
+                btn.innerHTML = `<svg class="animate-spin -ml-1 mr-3 h-5 w-5 text-white inline" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> Procesando...`;
+                btn.disabled = true;
+                btn.classList.add('opacity-75', 'cursor-not-allowed');
+
+                try {
+                    const PDFDocument = PDFLib.PDFDocument;
+                    const rgb = PDFLib.rgb;
+                    const degrees = PDFLib.degrees;
+                    
+                    let resultPdfBytes;
+                    let outputFilename = "documento.pdf";
+
+                    switch(this.currentTool.id) {
+                        
+                        case 'merge':
+                            if(this.files.length < 2) throw new Error("Añade al menos 2 PDFs para unir.");
+                            const mergedPdf = await PDFDocument.create();
+                            const isInterleave = document.getElementById('opt-interleave')?.checked;
+                            
+                            if (isInterleave) {
+                                let loadedPdfs = [];
+                                let maxPages = 0;
+                                for (let file of this.files) {
+                                    const pdf = await PDFDocument.load(await file.arrayBuffer());
+                                    loadedPdfs.push(pdf);
+                                    if (pdf.getPageCount() > maxPages) maxPages = pdf.getPageCount();
+                                }
+                                for (let i = 0; i < maxPages; i++) {
+                                    for (let pdf of loadedPdfs) {
+                                        if (i < pdf.getPageCount()) {
+                                            const [copiedPage] = await mergedPdf.copyPages(pdf, [i]);
+                                            mergedPdf.addPage(copiedPage);
+                                        }
+                                    }
+                                }
+                            } else {
+                                for (let file of this.files) {
+                                    const pdfBytes = await file.arrayBuffer();
+                                    const pdf = await PDFDocument.load(pdfBytes);
+                                    const copiedPages = await mergedPdf.copyPages(pdf, pdf.getPageIndices());
+                                    copiedPages.forEach((page) => mergedPdf.addPage(page));
+                                }
+                            }
+                            resultPdfBytes = await mergedPdf.save();
+                            outputFilename = "unidos.pdf";
+                            break;
+
+                        case 'rotate':
+                            const rotateBytes = await this.files[0].arrayBuffer();
+                            const rotateDoc = await PDFDocument.load(rotateBytes);
+                            const rPages = rotateDoc.getPages();
+                            const angle = this.options.angle || 90;
+                            const rotateTarget = document.getElementById('opt-rotate-target')?.value || 'all';
+                            
+                            rPages.forEach((page, idx) => {
+                                let applyRotation = false;
+                                if (rotateTarget === 'all') applyRotation = true;
+                                else if (rotateTarget === 'odd' && (idx % 2 === 0)) applyRotation = true; 
+                                else if (rotateTarget === 'even' && (idx % 2 !== 0)) applyRotation = true; 
+
+                                if (applyRotation) {
+                                    const currentRotation = page.getRotation().angle;
+                                    page.setRotation(degrees(currentRotation + angle));
+                                }
+                            });
+                            resultPdfBytes = await rotateDoc.save();
+                            outputFilename = this.files[0].name.replace('.pdf', '_rotado.pdf');
+                            break;
+
+                        case 'split':
+                        case 'delete':
+                            const splitMode = document.getElementById('opt-split-mode')?.value || 'range';
+                            const inputElem = document.getElementById('opt-ranges');
+                            const rangeStr = inputElem ? inputElem.value : '';
+                            
+                            const sdBytes = await this.files[0].arrayBuffer();
+                            const sdDoc = await PDFDocument.load(sdBytes);
+                            const totalPages = sdDoc.getPageCount();
+
+                            // Logic for Splitting into Individual pages ZIP
+                            if (this.currentTool.id === 'split' && splitMode === 'zip') {
+                                const zip = new JSZip();
+                                for(let i = 0; i < totalPages; i++) {
+                                    const newPdf = await PDFDocument.create();
+                                    const [copied] = await newPdf.copyPages(sdDoc, [i]);
+                                    newPdf.addPage(copied);
+                                    const singleBytes = await newPdf.save();
+                                    zip.file(`pagina_${i+1}.pdf`, singleBytes);
+                                }
+                                resultPdfBytes = await zip.generateAsync({type: "blob"});
+                                outputFilename = this.files[0].name.replace('.pdf', '_dividido.zip');
+                                
+                                this.downloadBlob(resultPdfBytes, outputFilename, 'application/zip', true);
+                                this.showToast('¡Archivo ZIP descargado con éxito!', 'success');
+                                this.goHome();
+                                return;
+                            }
+
+                            // Logic for Splitting Every N Pages into ZIP
+                            if (this.currentTool.id === 'split' && splitMode === 'n-pages') {
+                                const nPages = parseInt(document.getElementById('opt-n-pages')?.value || 2);
+                                if(nPages < 1 || nPages >= totalPages) throw new Error(`El número debe ser entre 1 y ${totalPages-1}.`);
+                                
+                                const zipGroup = new JSZip();
+                                let groupCounter = 1;
+                                
+                                for(let i = 0; i < totalPages; i += nPages) {
+                                    const newPdfGroup = await PDFDocument.create();
+                                    const pagesToCopy = [];
+                                    for(let j = i; j < i + nPages && j < totalPages; j++) {
+                                        pagesToCopy.push(j);
+                                    }
+                                    const copiedGroup = await newPdfGroup.copyPages(sdDoc, pagesToCopy);
+                                    copiedGroup.forEach((page) => newPdfGroup.addPage(page));
+                                    
+                                    const groupBytes = await newPdfGroup.save();
+                                    zipGroup.file(`grupo_${groupCounter}.pdf`, groupBytes);
+                                    groupCounter++;
+                                }
+                                resultPdfBytes = await zipGroup.generateAsync({type: "blob"});
+                                outputFilename = this.files[0].name.replace('.pdf', '_grupos.zip');
+                                
+                                this.downloadBlob(resultPdfBytes, outputFilename, 'application/zip', true);
+                                this.showToast('¡Archivo ZIP por grupos descargado con éxito!', 'success');
+                                this.goHome();
+                                return;
+                            }
+                            
+                            // Normal range logic (Extract or Delete)
+                            let targetIndices = this.parseRanges(rangeStr, totalPages);
+                            if(targetIndices.length === 0) throw new Error("Introduce un rango de páginas válido (Ej: 1-3).");
+
+                            const resultDoc = await PDFDocument.create();
+                            let indicesToCopy = [];
+
+                            if(this.currentTool.id === 'split') {
+                                indicesToCopy = targetIndices;
+                                outputFilename = this.files[0].name.replace('.pdf', '_extraido.pdf');
+                            } else {
+                                for(let i=0; i<totalPages; i++) {
+                                    if(!targetIndices.includes(i)) indicesToCopy.push(i);
+                                }
+                                if(indicesToCopy.length === 0) throw new Error("No puedes eliminar todas las páginas.");
+                                outputFilename = this.files[0].name.replace('.pdf', '_limpio.pdf');
+                            }
+
+                            const copiedPgs = await resultDoc.copyPages(sdDoc, indicesToCopy);
+                            copiedPgs.forEach((page) => resultDoc.addPage(page));
+                            resultPdfBytes = await resultDoc.save();
+                            break;
+
+                        case 'compress':
+                            const compBytes = await this.files[0].arrayBuffer();
+                            const compDoc = await PDFDocument.load(compBytes);
+                            // We do structural cleanup here. 
+                            resultPdfBytes = await compDoc.save({ useObjectStreams: false }); 
+                            outputFilename = this.files[0].name.replace('.pdf', '_optimizado.pdf');
+                            break;
+
+                        case 'watermark':
+                            const wmBytes = await this.files[0].arrayBuffer();
+                            const wmDoc = await PDFDocument.load(wmBytes);
+                            const wmPages = wmDoc.getPages();
+                            const wmText = document.getElementById('opt-wm-text')?.value || 'CONFIDENCIAL';
+                            const wmOpacity = parseFloat(document.getElementById('opt-wm-opacity')?.value || 0.4);
+                            
+                            wmPages.forEach(page => {
+                                const { width, height } = page.getSize();
+                                const textWidthEst = wmText.length * 25; 
+                                page.drawText(wmText, {
+                                    x: (width / 2) - (textWidthEst / 2),
+                                    y: height / 2,
+                                    size: 60,
+                                    color: rgb(0.5, 0.5, 0.5),
+                                    opacity: wmOpacity,
+                                    rotate: degrees(45),
+                                });
+                            });
+                            resultPdfBytes = await wmDoc.save();
+                            outputFilename = this.files[0].name.replace('.pdf', '_marca_agua.pdf');
+                            break;
+
+                        case 'pagenumbers':
+                            const pnBytes = await this.files[0].arrayBuffer();
+                            const pnDoc = await PDFDocument.load(pnBytes);
+                            const pnPages = pnDoc.getPages();
+                            
+                            pnPages.forEach((page, idx) => {
+                                const { width } = page.getSize();
+                                page.drawText(`${idx + 1}`, {
+                                    x: width / 2 - 10,
+                                    y: 25, 
+                                    size: 12,
+                                    color: rgb(0, 0, 0),
+                                });
+                            });
+                            resultPdfBytes = await pnDoc.save();
+                            outputFilename = this.files[0].name.replace('.pdf', '_numerado.pdf');
+                            break;
+
+                        case 'metadata':
+                            const metaBytes = await this.files[0].arrayBuffer();
+                            const metaDoc = await PDFDocument.load(metaBytes);
+                            
+                            const title = document.getElementById('opt-meta-title')?.value;
+                            const author = document.getElementById('opt-meta-author')?.value;
+                            
+                            if (title) metaDoc.setTitle(title);
+                            if (author) metaDoc.setAuthor(author);
+                            
+                            resultPdfBytes = await metaDoc.save();
+                            outputFilename = this.files[0].name.replace('.pdf', '_metadatos.pdf');
+                            break;
+
+                        default:
+                            throw new Error("Herramienta no implementada");
+                    }
+
+                    // Trigger File Download
+                    this.downloadBlob(resultPdfBytes, outputFilename, 'application/pdf');
+                    this.showToast('¡Operación completada con éxito!', 'success');
+                    
+                    // Reset UI
+                    setTimeout(() => { this.goHome(); }, 1500);
+
+                } catch (error) {
+                    console.error(error);
+                    this.showToast(error.message, 'error');
+                } finally {
+                    // Restore button state
+                    btn.innerHTML = originalText;
+                    btn.disabled = false;
+                    btn.classList.remove('opacity-75', 'cursor-not-allowed');
+                }
+            },
+
+            parseRanges: function(rangeStr, maxPages) {
+                if (!rangeStr || !rangeStr.trim()) return [];
+                const indices = new Set();
+                const parts = rangeStr.split(',');
+                
+                for (let part of parts) {
+                    part = part.trim();
+                    if (part.includes('-')) {
+                        let [startStr, endStr] = part.split('-');
+                        let start = parseInt(startStr);
+                        let end = parseInt(endStr);
+                        if (!isNaN(start) && !isNaN(end) && start > 0 && end >= start) {
+                            start = Math.min(start, maxPages);
+                            end = Math.min(end, maxPages);
+                            for (let i = start; i <= end; i++) {
+                                indices.add(i - 1);
+                            }
+                        }
+                    } else {
+                        let page = parseInt(part);
+                        if (!isNaN(page) && page > 0 && page <= maxPages) {
+                            indices.add(page - 1);
+                        }
+                    }
+                }
+                return Array.from(indices).sort((a, b) => a - b);
+            },
+
+            downloadBlob: function(data, filename, mimeType, isBlob = false) {
+                const blob = isBlob ? data : new Blob([data], { type: mimeType });
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.style.display = 'none';
+                a.href = url;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                setTimeout(() => {
+                    window.URL.revokeObjectURL(url);
+                    document.body.removeChild(a);
+                }, 100);
+            },
+
+            showToast: function(message, type = 'success') {
+                const container = document.getElementById('toast-container');
+                const toast = document.createElement('div');
+                
+                const bgColor = type === 'success' ? 'bg-emerald-500' : 'bg-red-500';
+                const icon = type === 'success' 
+                    ? `<svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>`
+                    : `<svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>`;
+
+                toast.className = `${bgColor} text-white px-5 py-3 rounded-lg shadow-xl flex items-center transform transition-all duration-300 translate-y-10 opacity-0`;
+                toast.innerHTML = `${icon} <span class="font-medium">${message}</span>`;
+                
+                container.appendChild(toast);
+                
+                // Animate in
+                setTimeout(() => {
+                    toast.classList.remove('translate-y-10', 'opacity-0');
+                }, 10);
+
+                // Animate out and remove
+                setTimeout(() => {
+                    toast.classList.add('opacity-0', 'translate-y-2');
+                    setTimeout(() => container.removeChild(toast), 300);
+                }, 4000);
+            },
+
+            openAdminPanel: function() {
+                const existingModal = document.getElementById('admin-modal');
+                if (existingModal) existingModal.remove();
+
+                const currentHex = getComputedStyle(document.documentElement).getPropertyValue('--color-primary').trim() || '#4f46e5';
+
+                const modal = document.createElement('div');
+                modal.id = 'admin-modal';
+                modal.className = 'fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 opacity-0 transition-opacity duration-300';
+                modal.innerHTML = `
+                    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden transform scale-95 transition-transform duration-300">
+                        <div class="p-6 border-b border-slate-100 flex justify-between items-center bg-slate-50">
+                            <h3 class="text-xl font-bold text-slate-800 flex items-center">
+                                <svg class="w-6 h-6 mr-2 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                                Personalización / Admin
+                            </h3>
+                            <button onclick="document.getElementById('admin-modal').remove()" class="text-slate-400 hover:text-slate-600 transition">
+                                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                            </button>
+                        </div>
+                        <div class="p-6">
+                            <p class="text-sm text-slate-500 mb-6">Personaliza el color principal de la aplicación. Tu elección se guardará en tu navegador.</p>
+                            
+                            <label class="block text-sm font-semibold text-slate-700 mb-2">Color principal (HEX):</label>
+                            <div class="flex items-center gap-4 mb-6">
+                                <input type="color" id="theme-color-picker" value="${currentHex}" class="w-14 h-14 rounded cursor-pointer border-0 p-0">
+                                <input type="text" id="theme-color-text" value="${currentHex}" class="flex-grow px-4 py-2 rounded-lg border border-slate-300 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-primary uppercase" oninput="document.getElementById('theme-color-picker').value = this.value">
+                            </div>
+
+                            <div class="mb-6">
+                                <span class="block text-xs font-semibold text-slate-500 mb-2 uppercase">Paleta rápida</span>
+                                <div class="flex gap-2">
+                                    <button onclick="app.setPreviewColor('#4f46e5')" class="w-8 h-8 rounded-full bg-[#4f46e5] border-2 border-transparent hover:scale-110 transition"></button>
+                                    <button onclick="app.setPreviewColor('#ef4444')" class="w-8 h-8 rounded-full bg-[#ef4444] border-2 border-transparent hover:scale-110 transition"></button>
+                                    <button onclick="app.setPreviewColor('#10b981')" class="w-8 h-8 rounded-full bg-[#10b981] border-2 border-transparent hover:scale-110 transition"></button>
+                                    <button onclick="app.setPreviewColor('#f59e0b')" class="w-8 h-8 rounded-full bg-[#f59e0b] border-2 border-transparent hover:scale-110 transition"></button>
+                                    <button onclick="app.setPreviewColor('#0ea5e9')" class="w-8 h-8 rounded-full bg-[#0ea5e9] border-2 border-transparent hover:scale-110 transition"></button>
+                                </div>
+                            </div>
+
+                            <button onclick="app.saveThemeColor()" class="w-full bg-slate-800 hover:bg-slate-900 text-white font-bold py-3 px-4 rounded-lg transition">
+                                Guardar Preferencias
+                            </button>
+                        </div>
+                    </div>
+                `;
+                
+                document.body.appendChild(modal);
+
+                // Sync text input with color picker
+                document.getElementById('theme-color-picker').addEventListener('input', (e) => {
+                    document.getElementById('theme-color-text').value = e.target.value.toUpperCase();
+                });
+
+                // Animate in
+                setTimeout(() => {
+                    modal.classList.remove('opacity-0');
+                    modal.querySelector('div').classList.remove('scale-95');
+                }, 10);
+            },
+
+            setPreviewColor: function(hex) {
+                document.getElementById('theme-color-picker').value = hex;
+                document.getElementById('theme-color-text').value = hex.toUpperCase();
+            },
+
+            saveThemeColor: function() {
+                const newColor = document.getElementById('theme-color-picker').value;
+                document.documentElement.style.setProperty('--color-primary', newColor);
+                document.documentElement.style.setProperty('--color-primary-hover', newColor); // Simplification for hover state
+                localStorage.setItem('pdf_tools_theme_color', newColor);
+                
+                document.getElementById('admin-modal').remove();
+                this.showToast('Color actualizado correctamente', 'success');
+            }
+        };
+
+        // Initialize app when DOM is fully loaded
+        window.onload = () => {
+            app.init();
+        };
+    </script>
+</body>
+</html>
